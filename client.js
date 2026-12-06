@@ -710,9 +710,10 @@ window.__ModuleLoader__.load({
         clickInSheet(area, rect.left + 8, rect.top + 8)
         await settle(150)
         const reach = selectedRange(host)
-        if (reach !== undefined && (Math.abs(wanted.from.column - reach.from.column) > 7 || Math.abs(wanted.from.row - reach.from.row) > 120)) {
-          // Too far to walk without the grid scrolling away from the keyboard:
-          // open the workbook at its own position rather than select the wrong cell.
+        if (reach !== undefined && (Math.abs(wanted.from.column - reach.from.column) > 7 || Math.abs(wanted.from.row - reach.from.row) > 1200)) {
+          // Columns cannot walk past the sheet's frozen panes, so a target far to
+          // the right is left alone; rows are cheap and safe, hence the wide bound.
+          menus.notify(say('notice.outOfReach'), false)
           return
         }
         // Keys are batched: a few dozen per round keeps a far cell quick, while
@@ -727,6 +728,11 @@ window.__ModuleLoader__.load({
           const count = Math.min(Math.abs(column !== 0 ? column : row), 25)
           for (let index = 0; index < count; index += 1) pressArrow(area, key, false)
           await settle(SHEET_STEP_DELAY)
+        }
+        const landed = selectedRange(host)
+        if (landed !== undefined && (landed.from.column !== wanted.from.column || landed.from.row !== wanted.from.row)) {
+          menus.notify(say('notice.outOfReach'), false)
+          return
         }
         const width = wanted.to.column - wanted.from.column
         const height = wanted.to.row - wanted.from.row
