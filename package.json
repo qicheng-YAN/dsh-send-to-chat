@@ -1,5 +1,5 @@
 {
-  "name": "@local/dsh-send-to-chat",
+  "name": "@qicheng-yan/dsh-send-to-chat",
   "version": "0.4.1",
   "private": true,
   "description": "Insert a file path, a folder path, or a selected line range into the conversation composer as a removable quote chip.",

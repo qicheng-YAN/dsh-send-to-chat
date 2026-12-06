@@ -1,0 +1,77 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="640" viewBox="0 0 1200 640" font-family="'Segoe UI', 'Microsoft YaHei', -apple-system, sans-serif">
+  <rect width="1200" height="640" rx="18" fill="#15171C"/>
+
+  <!-- preview panel -->
+  <rect x="24" y="24" width="752" height="404" rx="12" fill="#1B1E24"/>
+  <rect x="24" y="24" width="752" height="44" rx="12" fill="#22252C"/>
+  <rect x="24" y="56" width="752" height="12" fill="#22252C"/>
+  <circle cx="48" cy="46" r="5" fill="#3F4551"/>
+  <circle cx="66" cy="46" r="5" fill="#3F4551"/>
+  <circle cx="84" cy="46" r="5" fill="#3F4551"/>
+  <text x="112" y="51" font-size="15" fill="#C9D1DE">client.js</text>
+  <text x="700" y="51" font-size="13" fill="#6F7A8A">代码</text>
+
+  <!-- selection band -->
+  <rect x="44" y="150" width="716" height="98" rx="6" fill="#2A4BD0" fill-opacity="0.22"/>
+  <rect x="44" y="150" width="4" height="98" fill="#4D6BFE"/>
+
+  <!-- code lines -->
+  <g font-family="Consolas, 'JetBrains Mono', monospace" font-size="15" fill="#8B96A6">
+    <text x="92" y="120">const payload = previewSelection(node, body)</text>
+    <text x="92" y="176">if (payload !== undefined) {</text>
+    <text x="92" y="204">  openSelection(event, payload)</text>
+    <text x="92" y="232">  return</text>
+    <text x="92" y="276">}</text>
+    <text x="92" y="320">function openSelection(event, payload) {</text>
+    <text x="92" y="348">  const text = selectionMessage(payload, say)</text>
+    <text x="92" y="376">  insertToComposer(payload.sessionId, text)</text>
+    <text x="92" y="404">}</text>
+  </g>
+  <g font-family="Consolas, monospace" font-size="13" fill="#4A5364" text-anchor="end">
+    <text x="82" y="155">11</text>
+    <text x="82" y="176">12</text>
+    <text x="82" y="204">13</text>
+    <text x="82" y="232">14</text>
+    <text x="82" y="276">15</text>
+  </g>
+
+  <!-- context menu -->
+  <g>
+    <rect x="470" y="182" width="272" height="124" rx="10" fill="#242830" stroke="#39404D"/>
+    <!-- copy glyph -->
+    <path d="M496 205h10v11h-10z" fill="none" stroke="#8E9AAB" stroke-width="1.5"/>
+    <path d="M500 205v-3h10v11h-3" fill="none" stroke="#8E9AAB" stroke-width="1.5"/>
+    <text x="524" y="216" font-size="15" fill="#D7DEE9">复制</text>
+    <rect x="492" y="230" width="228" height="1" fill="#313845"/>
+    <!-- send glyph -->
+    <path d="M495 252h10l3 3v8h-13z" fill="none" stroke="#4D6BFE" stroke-width="1.4"/>
+    <path d="M503 262h9M509 259l3 3-3 3" fill="none" stroke="#4D6BFE" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="524" y="266" font-size="15" fill="#D7DEE9">发送到DSH</text>
+  </g>
+
+  <!-- composer -->
+  <rect x="24" y="446" width="1152" height="170" rx="14" fill="#1B1E24"/>
+  <text x="52" y="482" font-size="15" fill="#8B96A6">发消息或创建任务，/ 调用指令，@ 文件或对话</text>
+
+  <!-- quote chips -->
+  <g>
+    <rect x="52" y="500" width="470" height="40" rx="8" fill="#23262D" stroke="#3A4150"/>
+    <text x="68" y="526" font-size="13" fill="#7C8AA0">❝</text>
+    <text x="88" y="526" font-size="14" font-family="Consolas, monospace" fill="#D7DEE9">D:\work\src\client.js（第 12-20 行）</text>
+    <circle cx="498" cy="520" r="9" fill="#333A47"/>
+    <path d="M494 516l8 8M502 516l-8 8" stroke="#C9D1DE" stroke-width="1.6" stroke-linecap="round"/>
+  </g>
+  <g>
+    <rect x="536" y="500" width="404" height="40" rx="8" fill="#23262D" stroke="#3A4150"/>
+    <text x="552" y="526" font-size="13" fill="#7C8AA0">❝</text>
+    <text x="572" y="526" font-size="14" font-family="Consolas, monospace" fill="#D7DEE9">D:\work\report.pdf（第 3 页 第 5-7 行）</text>
+    <circle cx="916" cy="520" r="9" fill="#333A47"/>
+    <path d="M912 516l8 8M920 516l-8 8" stroke="#C9D1DE" stroke-width="1.6" stroke-linecap="round"/>
+  </g>
+
+  <!-- send button -->
+  <circle cx="1128" cy="578" r="20" fill="#4D6BFE"/>
+  <path d="M1128 570v16M1121 579l7-8 7 8" fill="none" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <text x="52" y="592" font-size="13" fill="#6F7A8A">引用只带路径与定位，可单条删除，不会自动发送</text>
+</svg>

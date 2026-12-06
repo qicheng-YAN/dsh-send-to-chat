@@ -20,7 +20,7 @@
  * control, and nothing is sent until the user submits.
  */
 window.__ModuleLoader__.load({
-  id: '@local/dsh-send-to-chat',
+  id: '@qicheng-yan/dsh-send-to-chat',
   factory(require) {
     const React = require('react')
     /** Locale namespace owned by this plugin. */
@@ -788,3 +788,4 @@ window.__ModuleLoader__.load({
     return { inject: ['contextMenus', 'locale', 'sessions', 'slots'], apply }
   },
 })
+
