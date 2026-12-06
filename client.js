@@ -617,7 +617,7 @@ window.__ModuleLoader__.load({
       }, 'send-to-chat: reference activation')
 
       const SHEET_TIMEOUT = 10000
-      const SHEET_STEP_DELAY = 20
+      const SHEET_STEP_DELAY = 24
 
       /** Column letters ("D") to a zero-based column index. */
       function columnIndex(letters) {
@@ -688,35 +688,56 @@ window.__ModuleLoader__.load({
         element.dispatchEvent(new KeyboardEvent('keyup', options))
       }
 
+      const settle = (ms) => new Promise((resolve) => { window.setTimeout(resolve, ms) })
+
+      /** A synthetic click on the grid, after taking the focus back from the name box. */
+      function clickInSheet(area, x, y) {
+        const active = document.activeElement
+        if (active !== null && active !== area && typeof active.blur === 'function') active.blur()
+        for (const type of ['pointerdown', 'mousedown', 'pointerup', 'mouseup']) {
+          const options = { bubbles: true, cancelable: true, clientX: Math.round(x), clientY: Math.round(y), button: 0 }
+          area.dispatchEvent(type.startsWith('pointer') ? new PointerEvent(type, options) : new MouseEvent(type, options))
+        }
+      }
+
       /**
        * Walk the selection to the range with the arrow keys. The name box is the
        * ground truth: every step re-reads it, so a swallowed key self-corrects
-       * and the walk needs no knowledge of row heights or column widths.
+       * and the walk needs no knowledge of row heights, column widths or zoom.
        */
       async function moveAndExtend(host, area, wanted) {
-        const corner = area.getBoundingClientRect()
-        const point = { x: Math.round(corner.x + 4), y: Math.round(corner.y + 4) }
-        for (const type of ['pointerdown', 'mousedown', 'pointerup', 'mouseup']) {
-          const options = { bubbles: true, cancelable: true, clientX: point.x, clientY: point.y, button: 0 }
-          area.dispatchEvent(type.startsWith('pointer') ? new PointerEvent(type, options) : new MouseEvent(type, options))
+        const rect = area.getBoundingClientRect()
+        clickInSheet(area, rect.left + 8, rect.top + 8)
+        await settle(150)
+        const reach = selectedRange(host)
+        if (reach !== undefined && (Math.abs(wanted.from.column - reach.from.column) > 7 || Math.abs(wanted.from.row - reach.from.row) > 120)) {
+          // Too far to walk without the grid scrolling away from the keyboard:
+          // open the workbook at its own position rather than select the wrong cell.
+          return
         }
-        await new Promise((resolve) => { window.setTimeout(resolve, 120) })
-        for (let step = 0; step < 400; step += 1) {
+        // Keys are batched: a few dozen per round keeps a far cell quick, while
+        // re-reading the name box every round repairs any key the grid drops.
+        for (let round = 0; round < 80; round += 1) {
           const current = selectedRange(host)
           if (current === undefined) break
           const column = wanted.from.column - current.from.column
           const row = wanted.from.row - current.from.row
           if (column === 0 && row === 0) break
-          if (column !== 0) pressArrow(area, column > 0 ? 'ArrowRight' : 'ArrowLeft', false)
-          else pressArrow(area, row > 0 ? 'ArrowDown' : 'ArrowUp', false)
-          await new Promise((resolve) => { window.setTimeout(resolve, SHEET_STEP_DELAY) })
+          const key = column !== 0 ? (column > 0 ? 'ArrowRight' : 'ArrowLeft') : (row > 0 ? 'ArrowDown' : 'ArrowUp')
+          const count = Math.min(Math.abs(column !== 0 ? column : row), 25)
+          for (let index = 0; index < count; index += 1) pressArrow(area, key, false)
+          await settle(SHEET_STEP_DELAY)
         }
         const width = wanted.to.column - wanted.from.column
         const height = wanted.to.row - wanted.from.row
-        for (let index = 0; index < Math.min(Math.abs(width) + Math.abs(height), 400); index += 1) {
-          const along = index < Math.abs(width)
-          pressArrow(area, along ? (width > 0 ? 'ArrowRight' : 'ArrowLeft') : (height > 0 ? 'ArrowDown' : 'ArrowUp'), true)
-          await new Promise((resolve) => { window.setTimeout(resolve, SHEET_STEP_DELAY) })
+        const extent = Math.min(Math.abs(width) + Math.abs(height), 400)
+        for (let index = 0; index < extent; index += 25) {
+          const batch = Math.min(25, extent - index)
+          for (let step = 0; step < batch; step += 1) {
+            const along = index + step < Math.abs(width)
+            pressArrow(area, along ? (width > 0 ? 'ArrowRight' : 'ArrowLeft') : (height > 0 ? 'ArrowDown' : 'ArrowUp'), true)
+          }
+          await settle(SHEET_STEP_DELAY)
         }
       }
 
