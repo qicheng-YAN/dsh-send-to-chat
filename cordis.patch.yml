@@ -1,0 +1,3 @@
+- insert:
+    - id: send-to-chat
+      name: '@local/dsh-send-to-chat'

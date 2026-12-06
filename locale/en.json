@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Send to DSH",
+    "description": "Right-click a file or folder, or select a passage in a document preview and right-click it, to insert its full path — plus line numbers and the text itself for a selection — into the current conversation's composer.",
+    "detail": "docs/DETAIL.md"
+  }
+}

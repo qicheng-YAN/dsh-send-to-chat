@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" role="img" aria-label="Send to DSH">
+  <rect width="64" height="64" rx="15" fill="#4D6BFE"/>
+  <g fill="none" stroke="#FFFFFF" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M32 14h-9a4 4 0 0 0-4 4v28a4 4 0 0 0 4 4h9"/>
+    <path d="M32 14h7.5L48 22.5V28"/>
+    <path d="M32 14v8.5h8"/>
+    <path d="M30 40h20M43 33l7 7-7 7"/>
+  </g>
+</svg>
