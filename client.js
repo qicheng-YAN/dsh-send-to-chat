@@ -90,6 +90,10 @@ window.__ModuleLoader__.load({
       'text.page': '{path}（第 {range} 页）',
       'text.pageLines': '{path}（第 {page} 页 第 {range} 行）',
       'text.sheet': '{path}（{where}）',
+      'notice.moved': '引用的文件位置已变化：{path}',
+      'notice.notFound': '该位置的引用无法找到',
+      'notice.openFailed': '无法打开引用的位置',
+      'notice.openMoved': '打开新位置',
     }
 
     const en = {
@@ -112,6 +116,10 @@ window.__ModuleLoader__.load({
       'text.page': '{path} (pages {range})',
       'text.pageLines': '{path} (page {page}, lines {range})',
       'text.sheet': '{path} ({where})',
+      'notice.moved': 'The referenced file has moved: {path}',
+      'notice.notFound': 'The referenced location could not be found',
+      'notice.openFailed': 'Could not open the referenced location',
+      'notice.openMoved': 'Open new location',
     }
 
 
@@ -182,7 +190,29 @@ window.__ModuleLoader__.load({
       return lines.start === lines.end ? String(lines.start) : `${lines.start}-${lines.end}`
     }
 
+    /**
+     * Read one quoted reference back into a path and a locator. The quote text
+     * is the human-readable form `selectionMessage` writes, so the locators
+     * that builder produces are the ones recognised here.
+     */
+    function parseReference(text) {
+      const source = typeof text === 'string' ? text.trim() : ''
+      const match = /^((?:[A-Za-z]:[\\/]|\\\\|\/)[^\n]*?)\s*(?:（\s*([^）]*)\s*）|\(\s*([^)]*)\s*\))?\s*$/u.exec(source)
+      if (match === null) return undefined
+      const path = match[1].trim()
+      if (path === '') return undefined
+      const locator = (match[2] ?? match[3] ?? '').trim()
+      const reference = { path }
+      if (/^[^\s!（）()]+![A-Za-z]+\d+(?::[A-Za-z]+\d+)?$/u.test(locator)) reference.sheet = locator
+      const pages = /第\s*(\d+)\s*(?:-\s*(\d+)\s*)?页/u.exec(locator)
+      if (pages !== null) reference.page = Number(pages[1])
+      const rows = /第\s*(\d+)\s*(?:-\s*(\d+)\s*)?行/u.exec(locator)
+      if (rows !== null) reference.line = Number(rows[1])
+      return reference
+    }
+
     function apply(ctx) {
+      globalThis.__stcAlive = true
       ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'send-to-chat: dictionaries')
       const translate = ctx.locale.bind(NS)
       const say = (key, params) => {
@@ -197,7 +227,7 @@ window.__ModuleLoader__.load({
 
       const menus = ctx.contextMenus
       const sessions = ctx.sessions
-      const sidebarRight = ctx.get === undefined ? undefined : ctx.get('sidebarRight')
+      const sidebarRight = ctx.sidebarRight
       if (menus === undefined) {
         console.error('[send-to-chat] context menu service unavailable')
         return
@@ -277,6 +307,9 @@ window.__ModuleLoader__.load({
 
       /** Session that owns the pane holding `node`, if the pane exposes one. */
       function sessionFor(node) {
+        const conversation = node.closest('[data-conversation-session]')
+        const fromConversation = conversation === null ? undefined : conversation.getAttribute('data-conversation-session')
+        if (typeof fromConversation === 'string' && fromConversation !== '') return fromConversation
         const pane = node.closest('[data-sidebar-right-session]')
         const fromPane = pane === null ? undefined : pane.getAttribute('data-sidebar-right-session')
         if (typeof fromPane === 'string' && fromPane !== '') return fromPane
@@ -549,6 +582,181 @@ window.__ModuleLoader__.load({
         return () => window.removeEventListener('contextmenu', onContextMenu, true)
       }, 'send-to-chat: right-click capture')
 
+      /**
+       * Jump from a quote back to what it names. The composer chip and the sent
+       * message render the same text, so one listener serves both.
+       */
+      ctx.effect(() => {
+        const onActivate = (event) => {
+          const target = event.target
+          const node = target instanceof Element ? target : target === null || target === undefined ? undefined : target.parentElement
+          if (!(node instanceof Element)) return
+          if (node.closest('button') !== null) return
+          globalThis.__stcClicks = (globalThis.__stcClicks ?? []).concat('hit')
+          const quote = node.closest('[data-composer-quote], [data-quote-preview]')
+          globalThis.__stcClicks = globalThis.__stcClicks.concat(quote === null ? 'none' : 'quote')
+          if (quote === null) return
+          const sessionId = sessionFor(quote)
+          if (sessionId === undefined) return
+          globalThis.__stcClicks = globalThis.__stcClicks.concat('session:' + String(sessionId))
+          const reference = parseReference(quote.textContent)
+          if (reference === undefined) return
+          globalThis.__stcClicks = globalThis.__stcClicks.concat('ref:' + JSON.stringify(reference))
+          openReference(sessionId, reference).catch(function (error) {
+            globalThis.__stcLog = (globalThis.__stcLog ?? []).concat('reject:' + String(error && error.message ? error.message : error))
+          })
+        }
+        window.addEventListener('click', onActivate, true)
+        return () => window.removeEventListener('click', onActivate, true)
+      }, 'send-to-chat: reference activation')
+
+      const PDF_PAGE_TIMEOUT = 8000
+
+      /** Bring the requested PDF page into view; the tab always opens on page 1. */
+      function scrollToPdfPage(page) {
+        const started = Date.now()
+        const step = () => {
+          const element = document.querySelector('[data-pdf-page="' + page + '"]')
+          if (element !== null) {
+            element.scrollIntoView({ block: 'start' })
+            return
+          }
+          if (Date.now() - started >= PDF_PAGE_TIMEOUT) return
+          window.setTimeout(step, 200)
+        }
+        step()
+      }
+
+      /** Session-scoped `dsh-resource://file` address for an absolute path. */
+      function addressOf(sessionId, path) {
+        const encode = (segment) => encodeURIComponent(segment).replace(/%3A/gi, ':')
+        const normalized = path.replace(/\\/gu, '/')
+        return FILE_ADDRESS_PREFIX + 'session/' + encode(sessionId) + '/' + normalized.split('/').map(encode).join('/')
+      }
+
+      /** What the reference points at right now: a file, a directory, or nothing. */
+      async function classify(sessionId, path) {
+        const files = ctx.remote === undefined ? undefined : ctx.remote.workspaceFiles
+        if (files === undefined) return 'unknown'
+        const controller = new AbortController()
+        const stat = await files.stat(sessionId, path, controller.signal).catch(() => undefined)
+        if (stat !== undefined && stat.ok === true) return 'file'
+        const listing = await files.list(sessionId, path, controller.signal).catch(() => undefined)
+        if (listing !== undefined && listing.ok === true) return 'directory'
+        return 'missing'
+      }
+
+      /** A workspace path carrying the same file name, when the file moved. */
+      async function findMoved(sessionId, path) {
+        const files = ctx.remote === undefined ? undefined : ctx.remote.workspaceFiles
+        if (files === undefined || typeof files.search !== 'function') return undefined
+        const name = path.split(/[\\/]/u).pop()
+        if (name === undefined || name === '') return undefined
+        const controller = new AbortController()
+        try {
+          const answered = await files.search(
+            sessionId,
+            { query: name, excludedPaths: [], includeHidden: true, respectGitignore: false },
+            controller.signal
+          )
+          if (answered.ok !== true) return undefined
+          const match = answered.value.matches.find((item) => item.path.split('/').pop() === name)
+          if (match === undefined) return undefined
+          if (match.path.startsWith('/')) return match.path
+          const cwd = sessionCwd(sessionId)
+          const base = typeof cwd === 'string' ? cwd.replace(/[\\/]+$/u, '') : ''
+          return base === '' ? match.path : base + '/' + match.path
+        } catch {
+          return undefined
+        }
+      }
+
+      /** Open the preview, annotated with the line when the quote carried one. */
+      function showReference(sessionId, reference) {
+        const right = ctx.sidebarRight
+        if (right === undefined) {
+          menus.notify(say('notice.openFailed'), false)
+          return
+        }
+        const options = reference.line === undefined ? {} : { params: { line: reference.line } }
+        globalThis.__stcLog = (globalThis.__stcLog ?? []).concat('addr:' + addressOf(sessionId, reference.path) + ' methods:' + Object.keys(right).filter(function (key) { return typeof right[key] === 'function' }).join(','))
+        try {
+          if (typeof right.openResourceIn === 'function') right.openResourceIn(sessionId, addressOf(sessionId, reference.path), options)
+          else if (typeof right.openResource === 'function') right.openResource(addressOf(sessionId, reference.path), options)
+        } catch (error) {
+          globalThis.__stcLog = (globalThis.__stcLog ?? []).concat('open-failed:' + String(error && error.message ? error.message : error))
+          console.error('[send-to-chat] opening the reference failed', error)
+        }
+        if (reference.page !== undefined) scrollToPdfPage(reference.page)
+      }
+
+      /** Open the files tree and walk down to the quoted folder. */
+      function revealFolder(sessionId, path) {
+        const right = ctx.sidebarRight
+        if (right === undefined) {
+          menus.notify(say('notice.openFailed'), false)
+          return
+        }
+        try {
+          if (typeof right?.openTabIn === 'function') right.openTabIn(sessionId, 'files')
+          else if (typeof right?.openTab === 'function') right.openTab('files')
+        } catch (error) {
+          console.error('[send-to-chat] opening the files tab failed', error)
+        }
+        const key = path.replace(/\\/gu, '/').replace(/\/+$/u, '')
+        const normalize = (value) => String(value ?? '').replace(/\\/gu, '/').replace(/\/+$/u, '')
+        const expanded = new Set()
+        const deadline = Date.now() + 8000
+        const step = () => {
+          const rows = Array.from(document.querySelectorAll('[data-files-entry]'))
+          const row = rows.find((item) => normalize(item.getAttribute('data-files-path')) === key)
+          if (row !== undefined) {
+            const button = row.querySelector('button') ?? row
+            button.scrollIntoView({ block: 'center' })
+            return
+          }
+          const ancestors = rows.filter((item) => {
+            const value = normalize(item.getAttribute('data-files-path'))
+            return value !== '' && key.startsWith(value + '/')
+          })
+          const deepest = ancestors[ancestors.length - 1]
+          if (deepest !== undefined) {
+            const value = normalize(deepest.getAttribute('data-files-path'))
+            if (!expanded.has(value)) {
+              expanded.add(value)
+              const button = deepest.querySelector('button')
+              if (button !== null) button.click()
+            }
+          }
+          if (Date.now() >= deadline) return
+          window.setTimeout(step, 250)
+        }
+        step()
+      }
+
+      async function openReference(sessionId, reference) {
+        const kind = await classify(sessionId, reference.path)
+        globalThis.__stcLog = (globalThis.__stcLog ?? []).concat('kind:' + kind)
+        if (kind === 'directory') {
+          revealFolder(sessionId, reference.path)
+          return
+        }
+        if (kind === 'file' || kind === 'unknown') {
+          showReference(sessionId, reference)
+          return
+        }
+        const moved = await findMoved(sessionId, reference.path)
+        if (moved !== undefined) {
+          menus.notify(say('notice.moved', { path: displayPath(moved) }), false, {
+            label: say('notice.openMoved'),
+            run: () => openReference(sessionId, { ...reference, path: moved }),
+            failureLabel: say('notice.notFound'),
+          })
+          return
+        }
+        menus.notify(say('notice.notFound'), false)
+      }
+
       /** Selection inside a document preview body. */
       function previewSelection(node, body) {
         if (node.closest('button, a, input, textarea, select, [contenteditable="true"]') !== null) return undefined
@@ -785,7 +993,7 @@ window.__ModuleLoader__.load({
       return say('text.selectionNoRange', { path: payload.path })
     }
 
-    return { inject: ['contextMenus', 'locale', 'sessions', 'slots'], apply }
+    return { inject: ['contextMenus', 'locale', 'remote', 'remote.workspaceFiles', 'sessions', 'sidebarRight', 'slots'], apply }
   },
 })
 

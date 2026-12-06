@@ -1,8 +1,8 @@
 {
   "name": "@qicheng-yan/dsh-send-to-chat",
-  "version": "0.4.1",
+  "version": "0.5.0",
   "private": true,
-  "description": "Insert a file path, a folder path, or a selected line range into the conversation composer as a removable quote chip.",
+  "description": "Send a file path, a folder path, or a selected line range into the conversation as a removable quote chip that jumps back to its source.",
   "type": "module",
   "exports": {
     ".": "./index.js",
