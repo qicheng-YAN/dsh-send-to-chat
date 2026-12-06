@@ -92,6 +92,7 @@ window.__ModuleLoader__.load({
       'text.sheet': '{path}（{where}）',
       'notice.moved': '引用的文件位置已变化：{path}',
       'notice.notFound': '该位置的引用无法找到',
+      'notice.outsideWorkspace': '该文件夹不在当前会话工作区内',
       'notice.openFailed': '无法打开引用的位置',
       'notice.openMoved': '打开新位置',
     }
@@ -118,6 +119,7 @@ window.__ModuleLoader__.load({
       'text.sheet': '{path} ({where})',
       'notice.moved': 'The referenced file has moved: {path}',
       'notice.notFound': 'The referenced location could not be found',
+      'notice.outsideWorkspace': 'That folder is outside this session workspace',
       'notice.openFailed': 'Could not open the referenced location',
       'notice.openMoved': 'Open new location',
     }
@@ -212,7 +214,6 @@ window.__ModuleLoader__.load({
     }
 
     function apply(ctx) {
-      globalThis.__stcAlive = true
       ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'send-to-chat: dictionaries')
       const translate = ctx.locale.bind(NS)
       const say = (key, params) => {
@@ -592,18 +593,14 @@ window.__ModuleLoader__.load({
           const node = target instanceof Element ? target : target === null || target === undefined ? undefined : target.parentElement
           if (!(node instanceof Element)) return
           if (node.closest('button') !== null) return
-          globalThis.__stcClicks = (globalThis.__stcClicks ?? []).concat('hit')
           const quote = node.closest('[data-composer-quote], [data-quote-preview]')
-          globalThis.__stcClicks = globalThis.__stcClicks.concat(quote === null ? 'none' : 'quote')
           if (quote === null) return
           const sessionId = sessionFor(quote)
           if (sessionId === undefined) return
-          globalThis.__stcClicks = globalThis.__stcClicks.concat('session:' + String(sessionId))
           const reference = parseReference(quote.textContent)
           if (reference === undefined) return
-          globalThis.__stcClicks = globalThis.__stcClicks.concat('ref:' + JSON.stringify(reference))
-          openReference(sessionId, reference).catch(function (error) {
-            globalThis.__stcLog = (globalThis.__stcLog ?? []).concat('reject:' + String(error && error.message ? error.message : error))
+          openReference(sessionId, reference).catch((error) => {
+            console.error('[send-to-chat] opening the reference failed', error)
           })
         }
         window.addEventListener('click', onActivate, true)
@@ -678,13 +675,20 @@ window.__ModuleLoader__.load({
           menus.notify(say('notice.openFailed'), false)
           return
         }
+        // The tree is rooted at the Session workspace; anything else cannot be revealed in it.
+        const cwd = sessionCwd(sessionId)
+        const normalizePath = (value) => String(value ?? '').replace(/\\/gu, '/').replace(/\/+$/u, '')
+        const target = normalizePath(path)
+        const root = normalizePath(cwd)
+        if (root !== '' && target !== root && !target.startsWith(root + '/')) {
+          menus.notify(say('notice.outsideWorkspace'), false)
+          return
+        }
         const options = reference.line === undefined ? {} : { params: { line: reference.line } }
-        globalThis.__stcLog = (globalThis.__stcLog ?? []).concat('addr:' + addressOf(sessionId, reference.path) + ' methods:' + Object.keys(right).filter(function (key) { return typeof right[key] === 'function' }).join(','))
         try {
           if (typeof right.openResourceIn === 'function') right.openResourceIn(sessionId, addressOf(sessionId, reference.path), options)
           else if (typeof right.openResource === 'function') right.openResource(addressOf(sessionId, reference.path), options)
         } catch (error) {
-          globalThis.__stcLog = (globalThis.__stcLog ?? []).concat('open-failed:' + String(error && error.message ? error.message : error))
           console.error('[send-to-chat] opening the reference failed', error)
         }
         if (reference.page !== undefined) scrollToPdfPage(reference.page)
@@ -712,6 +716,7 @@ window.__ModuleLoader__.load({
           const row = rows.find((item) => normalize(item.getAttribute('data-files-path')) === key)
           if (row !== undefined) {
             const button = row.querySelector('button') ?? row
+            if (row.getAttribute('data-files-entry') === 'directory' && button !== null && button.getAttribute('aria-expanded') !== 'true') button.click()
             button.scrollIntoView({ block: 'center' })
             return
           }
@@ -736,7 +741,6 @@ window.__ModuleLoader__.load({
 
       async function openReference(sessionId, reference) {
         const kind = await classify(sessionId, reference.path)
-        globalThis.__stcLog = (globalThis.__stcLog ?? []).concat('kind:' + kind)
         if (kind === 'directory') {
           revealFolder(sessionId, reference.path)
           return
