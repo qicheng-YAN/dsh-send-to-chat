@@ -298,6 +298,15 @@ window.__ModuleLoader__.load({
         })
       }
 
+      /** Whether `path` is the workspace root or sits under it. */
+      function insideTree(workspace, path) {
+        const normalize = (value) => String(value ?? '').replace(/\\/gu, '/').replace(/\/+$/u, '')
+        const root = normalize(workspace)
+        const target = normalize(path)
+        if (root === '' || target === '') return true
+        return target === root || target.toLowerCase().startsWith(root.toLowerCase() + '/')
+      }
+
       function sessionCwd(sessionId) {
         try {
           return sessions?.list?.getSnapshot?.()?.byId?.[sessionId]?.cwd
@@ -607,6 +616,110 @@ window.__ModuleLoader__.load({
         return () => window.removeEventListener('click', onActivate, true)
       }, 'send-to-chat: reference activation')
 
+      const SHEET_TIMEOUT = 10000
+      const SHEET_STEP_DELAY = 20
+
+      /** Column letters ("D") to a zero-based column index. */
+      function columnIndex(letters) {
+        let index = 0
+        for (const character of letters.toUpperCase()) index = index * 26 + (character.charCodeAt(0) - 64)
+        return index - 1
+      }
+
+      /** "B2" to {column, row}, both zero-based. */
+      function cellOf(text) {
+        const matched = /^([A-Za-z]+)([0-9]+)$/u.exec(String(text ?? '').trim())
+        return matched === null ? undefined : { column: columnIndex(matched[1]), row: Number(matched[2]) - 1 }
+      }
+
+      /** "B2:D5" (or "B2") to its two corners. */
+      function rangeOf(text) {
+        const parts = String(text ?? '').split(':')
+        const from = cellOf(parts[0])
+        const to = cellOf(parts[1] ?? parts[0])
+        return from === undefined || to === undefined ? undefined : { from, to }
+      }
+
+      /** What the workbook says is selected right now. */
+      function selectedRange(host) {
+        const box = host.querySelector('.fortune-name-box')
+        return rangeOf(box === null ? '' : box.textContent)
+      }
+
+      /** The workbook document element that owns the keyboard. */
+      function sheetArea(host) {
+        return host.querySelector('.fortune-cell-area') ?? host.querySelector('.fortune-sheet-canvas')
+      }
+
+      /** Select \`Sheet1!B2:D5\` in the workbook once its canvas is on screen. */
+      function selectInWorkbook(address) {
+        const matched = /^(?<sheet>[^!]+)!(?<range>.+)$/u.exec(address.trim())
+        if (matched === null || matched.groups === undefined) return
+        const wanted = rangeOf(matched.groups.range)
+        if (wanted === undefined) return
+        const started = Date.now()
+        const attempt = () => {
+          const host = document.querySelector('[data-excel-preview]')
+          const area = host === null ? null : sheetArea(host)
+          if (area === null || host === null) {
+            if (Date.now() - started < SHEET_TIMEOUT) window.setTimeout(attempt, 250)
+            return
+          }
+          activateSheet(host, matched.groups.sheet)
+          window.setTimeout(() => { moveAndExtend(host, area, wanted) }, 200)
+        }
+        attempt()
+      }
+
+      /** Click the named sheet tab when another sheet is active. */
+      function activateSheet(host, sheet) {
+        const active = host.querySelector('.luckysheet-sheets-item-active')
+        if (active !== null && (active.textContent ?? '').trim() === sheet) return
+        const tab = Array.from(host.querySelectorAll('.luckysheet-sheets-item')).find((item) => (item.textContent ?? '').trim() === sheet)
+        if (tab !== undefined) tab.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 }))
+      }
+
+      /** One arrow key on whatever the workbook made active. */
+      function pressArrow(area, key, shiftKey) {
+        const codes = { ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40 }
+        const element = document.activeElement ?? area
+        const options = { key, code: key, keyCode: codes[key], which: codes[key], shiftKey: shiftKey === true, bubbles: true, cancelable: true }
+        element.dispatchEvent(new KeyboardEvent('keydown', options))
+        element.dispatchEvent(new KeyboardEvent('keyup', options))
+      }
+
+      /**
+       * Walk the selection to the range with the arrow keys. The name box is the
+       * ground truth: every step re-reads it, so a swallowed key self-corrects
+       * and the walk needs no knowledge of row heights or column widths.
+       */
+      async function moveAndExtend(host, area, wanted) {
+        const corner = area.getBoundingClientRect()
+        const point = { x: Math.round(corner.x + 4), y: Math.round(corner.y + 4) }
+        for (const type of ['pointerdown', 'mousedown', 'pointerup', 'mouseup']) {
+          const options = { bubbles: true, cancelable: true, clientX: point.x, clientY: point.y, button: 0 }
+          area.dispatchEvent(type.startsWith('pointer') ? new PointerEvent(type, options) : new MouseEvent(type, options))
+        }
+        await new Promise((resolve) => { window.setTimeout(resolve, 120) })
+        for (let step = 0; step < 400; step += 1) {
+          const current = selectedRange(host)
+          if (current === undefined) break
+          const column = wanted.from.column - current.from.column
+          const row = wanted.from.row - current.from.row
+          if (column === 0 && row === 0) break
+          if (column !== 0) pressArrow(area, column > 0 ? 'ArrowRight' : 'ArrowLeft', false)
+          else pressArrow(area, row > 0 ? 'ArrowDown' : 'ArrowUp', false)
+          await new Promise((resolve) => { window.setTimeout(resolve, SHEET_STEP_DELAY) })
+        }
+        const width = wanted.to.column - wanted.from.column
+        const height = wanted.to.row - wanted.from.row
+        for (let index = 0; index < Math.min(Math.abs(width) + Math.abs(height), 400); index += 1) {
+          const along = index < Math.abs(width)
+          pressArrow(area, along ? (width > 0 ? 'ArrowRight' : 'ArrowLeft') : (height > 0 ? 'ArrowDown' : 'ArrowUp'), true)
+          await new Promise((resolve) => { window.setTimeout(resolve, SHEET_STEP_DELAY) })
+        }
+      }
+
       const PDF_PAGE_TIMEOUT = 8000
 
       /** Bring the requested PDF page into view; the tab always opens on page 1. */
@@ -675,15 +788,6 @@ window.__ModuleLoader__.load({
           menus.notify(say('notice.openFailed'), false)
           return
         }
-        // The tree is rooted at the Session workspace; anything else cannot be revealed in it.
-        const cwd = sessionCwd(sessionId)
-        const normalizePath = (value) => String(value ?? '').replace(/\\/gu, '/').replace(/\/+$/u, '')
-        const target = normalizePath(path)
-        const root = normalizePath(cwd)
-        if (root !== '' && target !== root && !target.startsWith(root + '/')) {
-          menus.notify(say('notice.outsideWorkspace'), false)
-          return
-        }
         const options = reference.line === undefined ? {} : { params: { line: reference.line } }
         try {
           if (typeof right.openResourceIn === 'function') right.openResourceIn(sessionId, addressOf(sessionId, reference.path), options)
@@ -692,6 +796,7 @@ window.__ModuleLoader__.load({
           console.error('[send-to-chat] opening the reference failed', error)
         }
         if (reference.page !== undefined) scrollToPdfPage(reference.page)
+        if (reference.sheet !== undefined) selectInWorkbook(reference.sheet)
       }
 
       /** Open the files tree and walk down to the quoted folder. */
@@ -699,6 +804,11 @@ window.__ModuleLoader__.load({
         const right = ctx.sidebarRight
         if (right === undefined) {
           menus.notify(say('notice.openFailed'), false)
+          return
+        }
+        const workspace = sessionCwd(sessionId)
+        if (workspace !== undefined && !insideTree(workspace, path)) {
+          menus.notify(say('notice.outsideWorkspace'), false)
           return
         }
         try {
