@@ -448,6 +448,13 @@ window.__ModuleLoader__.load({
                   : say('text.file', { path: shown })
               return [
                 {
+                  id: 'send-to-chat.path.send',
+                  label: say('menu.send'),
+                  icon: { key: ICON_SEND },
+                  failureLabel: say('menu.failedLabel'),
+                  run: () => insertToComposer(payload.sessionId, sendText),
+                },
+                {
                   id: 'send-to-chat.path.copy',
                   label: say('menu.copyPath'),
                   icon: { key: ICON_COPY },
@@ -460,13 +467,6 @@ window.__ModuleLoader__.load({
                       menus.notify(say('notice.copyFailed'), false)
                     }
                   },
-                },
-                {
-                  id: 'send-to-chat.path.send',
-                  label: say('menu.send'),
-                  icon: { key: ICON_SEND },
-                  failureLabel: say('menu.failedLabel'),
-                  run: () => insertToComposer(payload.sessionId, sendText),
                 },
               ]
             },
@@ -485,6 +485,13 @@ window.__ModuleLoader__.load({
               if (payload === undefined) return []
               return [
                 {
+                  id: 'send-to-chat.selection.send',
+                  label: say('menu.send'),
+                  icon: { key: ICON_SEND },
+                  failureLabel: say('menu.failedLabel'),
+                  run: () => insertToComposer(payload.sessionId, selectionMessage(payload, say)),
+                },
+                {
                   id: 'send-to-chat.selection.copy',
                   label: say(payload.copyLabel ?? 'menu.copy'),
                   icon: { key: ICON_COPY },
@@ -497,13 +504,6 @@ window.__ModuleLoader__.load({
                       menus.notify(say('notice.copyFailed'), false)
                     }
                   },
-                },
-                {
-                  id: 'send-to-chat.selection.send',
-                  label: say('menu.send'),
-                  icon: { key: ICON_SEND },
-                  failureLabel: say('menu.failedLabel'),
-                  run: () => insertToComposer(payload.sessionId, selectionMessage(payload, say)),
                 },
               ]
             },
@@ -539,6 +539,10 @@ window.__ModuleLoader__.load({
           const target = event.target
           const node = target instanceof Element ? target : target?.parentElement
           if (!(node instanceof Element)) return
+
+          /* A panel that draws its own menu (and already offers this action)
+             marks its rows; stepping aside keeps one menu per surface. */
+          if (node.closest('[data-send-to-chat-skip]') !== null) return
 
           const editor = node.closest('textarea')
           if (editor !== null) {
